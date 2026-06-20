@@ -313,12 +313,11 @@ async def list_inventory(q: Optional[str] = None, category: Optional[str] = None
 async def create_inventory(item: InventoryItem, _=Depends(get_current_user)):
     if not item.barcode:
         item.barcode = item.sku
-    doc = item.model_dump()
     if await db.inventory.find_one({"sku": item.sku}):
         raise HTTPException(status_code=400, detail="SKU already exists")
-    await db.inventory.insert_one(doc)
+    await db.inventory.insert_one(item.model_dump())
     await db.audit_log.insert_one({"id": str(uuid.uuid4()), "type": "inventory_create", "item_id": item.id, "qty": item.stock_qty, "at": now_utc()})
-    return doc
+    return item.model_dump()
 
 
 @api.put("/inventory/{item_id}")
@@ -370,9 +369,8 @@ async def list_customers(q: Optional[str] = None, _=Depends(get_current_user)):
 
 @api.post("/customers")
 async def create_customer(c: Customer, _=Depends(get_current_user)):
-    doc = c.model_dump()
-    await db.customers.insert_one(doc)
-    return doc
+    await db.customers.insert_one(c.model_dump())
+    return c.model_dump()
 
 
 @api.put("/customers/{cid}")
@@ -403,9 +401,8 @@ async def current_rate(_=Depends(get_current_user)):
 
 @api.post("/rates")
 async def create_rate(r: MetalRate, _=Depends(require_admin)):
-    doc = r.model_dump()
-    await db.rates.insert_one(doc)
-    return doc
+    await db.rates.insert_one(r.model_dump())
+    return r.model_dump()
 
 
 @api.get("/rates/history")
@@ -459,9 +456,8 @@ async def create_invoice(inv: Invoice, user=Depends(get_current_user)):
     # Update customer totals
     if inv.customer_id:
         await db.customers.update_one({"id": inv.customer_id}, {"$inc": {"total_purchases": inv.grand_total, "outstanding": inv.balance}})
-    doc = inv.model_dump()
-    await db.invoices.insert_one(doc)
-    return doc
+    await db.invoices.insert_one(inv.model_dump())
+    return inv.model_dump()
 
 
 @api.delete("/invoices/{iid}")
@@ -495,11 +491,11 @@ async def get_settings(_=Depends(get_current_user)):
 
 
 @api.put("/settings")
-async def update_settings(s: StoreSettings, _=Depends(require_admin)):
+async def update_settings(s: StoreSettings, _: dict = Depends(require_admin)):
     doc = s.model_dump()
     doc["id"] = "default"
     await db.settings.update_one({"id": "default"}, {"$set": doc}, upsert=True)
-    return doc
+    return s.model_dump() | {"id": "default"}
 
 
 # --------------------- Dashboard ---------------------

@@ -1,0 +1,34 @@
+{
+  "summary": "Re-verified BM Jewellers backend after ObjectId-leak fix. POST inventory/customers/rates/invoices now return 200 with serializable JSON. Invoice creation E2E is fully working: invoice_number auto-generates as BMJ/YY/NNNNN, stock_qty decrements on linked items, customer total_purchases increments. Stock-adjust endpoint and admin-only DELETE RBAC verified. ONE remaining bug: POST /api/exchanges still returns 500 (same ObjectId-leak pattern — fix was not applied to create_exchange).",
+  "tested_scope": ["backend", "auth", "integration"],
+  "passed": [
+    "POST /api/auth/login (admin) -> 200 + token",
+    "POST /api/rates -> 200 with serializable JSON (id, gold_24k/22k/18k, silver, date)",
+    "POST /api/inventory -> 200 with serializable JSON; returns generated UUID id, stock_qty",
+    "POST /api/inventory/{id}/stock with {delta:-2,reason:'test'} -> 200, stock_qty decremented 10 -> 8",
+    "POST /api/customers -> 200 with serializable JSON; mobile field works",
+    "POST /api/invoices -> 200; invoice_number auto-set to 'BMJ/26/00001' (matches BMJ/YY/NNNNN regex)",
+    "Invoice stock auto-deduction verified: inventory stock 10 -> 7 after invoice with pieces=3",
+    "Invoice customer total_purchases auto-update verified: 0 -> 21630.0; outstanding 0",
+    "GET /api/invoices/{id} returns the created invoice with same invoice_number",
+    "GET /api/auth/me, /api/dashboard/stats, /api/reports/sales?period=daily, /api/settings all 200",
+    "DELETE /api/inventory/{id} as STAFF -> 403 (RBAC enforced)",
+    "DELETE /api/inventory/{id} as ADMIN -> 200",
+    "POST /api/auth/register as admin -> 200 (staff user created and login OK)"
+  ],
+  "failed": [
+    {
+      "area": "POST /api/exchanges",
+      "issue": "Returns 500. Backend log: ValueError: [TypeError(\"'ObjectId' object is not iterable\"), TypeError('vars() argument must have __dict__ attribute')]. Same ObjectId-leak bug pattern that was fixed elsewhere — fix was missed in create_exchange. In server.py: `doc = e.model_dump(); await db.exchanges.insert_one(doc); return doc` — Motor mutates `doc` to add ObjectId `_id`, breaking JSON serialization. Document is inserted in DB but response fails.",
+      "evidence": "POST /api/exchanges {customer_name:'Cust Two',mobile,weight:5,purity:'22K',rate_per_gram:7000,deduction_percent:10,final_value:31500} -> 500. Backend log shows ObjectId TypeError. Other POST handlers were fixed; create_exchange was not.",
+      "priority": "HIGH"
+    }
+  ],
+  "action_items": [
+    "Apply the same fix to create_exchange in /app/backend/server.py (around line 476-480): change `return doc` to `return e.model_dump()` (or `doc.pop('_id', None); return doc`). Pattern matches the fix already applied to inventory/customers/rates/invoices/settings.",
+    "Optional (not blocking, out of scope but noticed): GET /api/inventory/{id} returns 405 Method Not Allowed — there is no single-item GET endpoint for inventory. Add one if the frontend needs it; otherwise use GET /api/inventory list."
+  ],
+  "success_rate": {"backend": "~93% (13/14 critical checks pass; only POST /exchanges still broken)", "frontend": "not tested (backend-only scope)"},
+  "retest_needed": true,
+  "full_testing_deferred": true
+}
