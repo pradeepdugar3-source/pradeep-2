@@ -52,6 +52,167 @@ def create_token(user_id: str, role: str, ttl_minutes: int = 60 * 24 * 7) -> str
     return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
 
 
+# --------------------- PDF ---------------------
+def _fmt_inr(n: float) -> str:
+    return f"Rs. {float(n or 0):,.2f}"
+
+
+def build_invoice_pdf(inv: dict, settings: dict) -> bytes:
+    from io import BytesIO
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib import colors
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.lib.units import mm
+    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+
+    buf = BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm,
+                            topMargin=15 * mm, bottomMargin=15 * mm,
+                            title=f"Invoice {inv.get('invoice_number','')}")
+    styles = getSampleStyleSheet()
+    GOLD = colors.HexColor("#B49354")
+    INK = colors.HexColor("#0A0A0A")
+    MUTED = colors.HexColor("#6B6B6B")
+    LINE = colors.HexColor("#D4D4D4")
+
+    h_store = ParagraphStyle("h_store", parent=styles["Heading1"], fontName="Times-Bold",
+                             fontSize=20, textColor=INK, leading=22, spaceAfter=2)
+    small = ParagraphStyle("small", parent=styles["Normal"], fontSize=8, textColor=MUTED, leading=10)
+    label = ParagraphStyle("label", parent=styles["Normal"], fontSize=7, textColor=MUTED, leading=9,
+                           letterSpacing=1)
+    body = ParagraphStyle("body", parent=styles["Normal"], fontSize=9, textColor=INK, leading=11)
+    inv_no = ParagraphStyle("inv_no", parent=styles["Normal"], fontName="Times-Bold",
+                            fontSize=14, textColor=INK, alignment=2)
+    tag = ParagraphStyle("tag", parent=styles["Normal"], fontSize=7, textColor=GOLD,
+                         alignment=2, letterSpacing=2)
+
+    story = []
+
+    # Header
+    left = [
+        Paragraph(settings.get("store_name", "BM Jewellers"), h_store),
+        Paragraph((settings.get("address") or "").replace("\n", "<br/>"), small),
+        Paragraph(f"Phone: {settings.get('phone','')}", small),
+        Paragraph(f"GSTIN: {settings.get('gst_number','')}", small),
+    ]
+    right = [
+        Paragraph("TAX INVOICE", tag),
+        Spacer(1, 2),
+        Paragraph(inv.get("invoice_number", ""), inv_no),
+        Paragraph(inv.get("created_at", "")[:19].replace("T", " "), small),
+    ]
+    head = Table([[left, right]], colWidths=[110 * mm, 60 * mm])
+    head.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LINEBELOW", (0, 0), (-1, -1), 0.6, INK),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+    ]))
+    story.append(head)
+    story.append(Spacer(1, 8))
+
+    # Customer
+    cust_lines = [
+        Paragraph("BILL TO", label),
+        Paragraph(f"<b>{inv.get('customer_name','')}</b>", body),
+        Paragraph(inv.get("customer_mobile", ""), body),
+        Paragraph((inv.get("customer_address", "") or "").replace("\n", "<br/>"), body),
+    ]
+    if inv.get("customer_gst"):
+        cust_lines.append(Paragraph(f"GSTIN: {inv['customer_gst']}", body))
+    story.append(Table([[cust_lines]], colWidths=[170 * mm]))
+    story.append(Spacer(1, 10))
+
+    # Items table
+    rows = [["#", "Description", "HSN", "Net Wt", "Rate", "Metal", "Making", "Stone", "Total"]]
+    for i, it in enumerate(inv.get("items", []), 1):
+        rows.append([
+            str(i),
+            f"{it.get('name','')}\n{it.get('category','')} · {it.get('purity','')}",
+            it.get("hsn_code", "") or "-",
+            f"{float(it.get('net_weight',0)):.3f} g",
+            _fmt_inr(it.get("rate_per_gram", 0)),
+            _fmt_inr(it.get("metal_value", 0)),
+            _fmt_inr((it.get("making_amount", 0) or 0) + (it.get("wastage_amount", 0) or 0)),
+            _fmt_inr(it.get("stone_charges", 0)),
+            _fmt_inr(it.get("line_total", 0)),
+        ])
+    tbl = Table(rows, colWidths=[8 * mm, 42 * mm, 14 * mm, 18 * mm, 20 * mm, 22 * mm,
+                                 18 * mm, 14 * mm, 24 * mm], repeatRows=1)
+    tbl.setStyle(TableStyle([
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("FONTSIZE", (0, 0), (-1, -1), 8),
+        ("LINEBELOW", (0, 0), (-1, 0), 1, INK),
+        ("LINEABOVE", (0, 0), (-1, 0), 1, INK),
+        ("LINEBELOW", (0, 1), (-1, -1), 0.3, LINE),
+        ("ALIGN", (3, 0), (-1, -1), "RIGHT"),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("TEXTCOLOR", (0, 0), (-1, -1), INK),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+        ("TOPPADDING", (0, 0), (-1, -1), 6),
+    ]))
+    story.append(tbl)
+    story.append(Spacer(1, 8))
+
+    # Totals box on the right
+    tot_rows = [["Subtotal", _fmt_inr(inv.get("subtotal", 0))]]
+    if inv.get("discount", 0):
+        tot_rows.append(["Discount", f"- {_fmt_inr(inv['discount'])}"])
+    if inv.get("exchange_value", 0):
+        tot_rows.append(["Old Gold Exchange", f"- {_fmt_inr(inv['exchange_value'])}"])
+    tot_rows.append(["Taxable", _fmt_inr(inv.get("taxable", 0))])
+    tot_rows.append([f"CGST @ {inv.get('cgst_rate',0)}%", _fmt_inr(inv.get("cgst", 0))])
+    tot_rows.append([f"SGST @ {inv.get('sgst_rate',0)}%", _fmt_inr(inv.get("sgst", 0))])
+    tot_rows.append(["Grand Total", _fmt_inr(inv.get("grand_total", 0))])
+    tot_rows.append(["Paid", _fmt_inr(inv.get("paid_amount", 0))])
+    if (inv.get("balance", 0) or 0) > 0.01:
+        tot_rows.append(["Balance", _fmt_inr(inv["balance"])])
+    ttable = Table(tot_rows, colWidths=[42 * mm, 38 * mm])
+    n = len(tot_rows)
+    grand_idx = next((i for i, r in enumerate(tot_rows) if r[0] == "Grand Total"), n - 1)
+    ttable.setStyle(TableStyle([
+        ("FONTSIZE", (0, 0), (-1, -1), 9),
+        ("ALIGN", (1, 0), (1, -1), "RIGHT"),
+        ("TEXTCOLOR", (0, 0), (-1, -1), INK),
+        ("LINEABOVE", (0, grand_idx), (-1, grand_idx), 1, INK),
+        ("FONTNAME", (0, grand_idx), (-1, grand_idx), "Helvetica-Bold"),
+        ("TOPPADDING", (0, 0), (-1, -1), 3),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+    ]))
+    story.append(Table([["", ttable]], colWidths=[90 * mm, 80 * mm]))
+    story.append(Spacer(1, 10))
+
+    # Payment line
+    pay_str = " · ".join([f"{p.get('method','')} {_fmt_inr(p.get('amount',0))}" for p in inv.get("payments", [])])
+    story.append(Paragraph(f"<b>Payment:</b> {pay_str or 'N/A'}", small))
+    story.append(Spacer(1, 12))
+
+    # Footer
+    terms = (settings.get("terms") or "").replace("\n", "<br/>")
+    footer_left = [
+        Paragraph("TERMS &amp; CONDITIONS", label),
+        Paragraph(terms, small),
+    ]
+    footer_right = [
+        Paragraph(settings.get("footer_message", "Thank you for your business."),
+                  ParagraphStyle("ft", parent=styles["Normal"], fontName="Times-Italic",
+                                 fontSize=10, alignment=2, textColor=INK)),
+        Spacer(1, 18),
+        Paragraph("__________________________", ParagraphStyle("sig", parent=styles["Normal"], alignment=2, fontSize=8)),
+        Paragraph(f"For {settings.get('store_name','BM Jewellers')} — Authorised Signatory",
+                  ParagraphStyle("sigl", parent=styles["Normal"], alignment=2, fontSize=7, textColor=MUTED)),
+    ]
+    foot = Table([[footer_left, footer_right]], colWidths=[100 * mm, 70 * mm])
+    foot.setStyle(TableStyle([
+        ("LINEABOVE", (0, 0), (-1, 0), 0.4, LINE),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("TOPPADDING", (0, 0), (-1, -1), 8),
+    ]))
+    story.append(foot)
+
+    doc.build(story)
+    return buf.getvalue()
+
+
 # --------------------- App ---------------------
 app = FastAPI(title="BM Jewellers API")
 api = APIRouter(prefix="/api")
@@ -442,6 +603,20 @@ async def get_invoice(iid: str, _=Depends(get_current_user)):
     if not inv:
         raise HTTPException(status_code=404, detail="Invoice not found")
     return inv
+
+
+@api.get("/invoices/{iid}/pdf")
+async def invoice_pdf(iid: str, _=Depends(get_current_user)):
+    inv = await db.invoices.find_one({"id": iid}, {"_id": 0})
+    if not inv:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    settings = await db.settings.find_one({"id": "default"}, {"_id": 0}) or {}
+    pdf_bytes = build_invoice_pdf(inv, settings)
+    from fastapi.responses import Response as FResponse
+    fname = f"invoice-{inv['invoice_number'].replace('/', '-')}.pdf"
+    return FResponse(content=pdf_bytes, media_type="application/pdf",
+                     headers={"Content-Disposition": f'attachment; filename="{fname}"'})
+
 
 
 @api.post("/invoices")

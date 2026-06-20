@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import api, { inr, num } from "@/lib/api";
+import api, { inr, num, API } from "@/lib/api";
 import { Button } from "@/components/ui/button";
-import { Printer, WhatsappLogo, EnvelopeSimple, ArrowLeft } from "@phosphor-icons/react";
+import { Printer, WhatsappLogo, EnvelopeSimple, ArrowLeft, DownloadSimple } from "@phosphor-icons/react";
+import { toast } from "sonner";
 
 export default function InvoiceView() {
   const { id } = useParams();
@@ -30,6 +31,27 @@ export default function InvoiceView() {
     window.location.href = `mailto:?subject=${encodeURIComponent(subject)}&body=${body}`;
   };
 
+  const onDownload = async () => {
+    try {
+      const res = await fetch(`${API}/invoices/${inv.id}/pdf`, {
+        headers: { Authorization: `Bearer ${localStorage.getItem("bmj_token") || ""}` },
+        credentials: "include",
+      });
+      if (!res.ok) throw new Error("Failed to generate PDF");
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `invoice-${inv.invoice_number.replace(/\//g, "-")}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      toast.error(e.message || "Download failed");
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="no-print flex items-center justify-between flex-wrap gap-3">
@@ -37,7 +59,8 @@ export default function InvoiceView() {
         <div className="flex gap-2 flex-wrap">
           <Button onClick={onWhatsApp} variant="outline" className="rounded-sm h-10"><WhatsappLogo size={16} className="mr-1" />WhatsApp</Button>
           <Button onClick={onEmail} variant="outline" className="rounded-sm h-10"><EnvelopeSimple size={16} className="mr-1" />Email</Button>
-          <Button data-testid="print-btn" onClick={() => window.print()} className="bg-gold hover:bg-[#9C7E45] text-white rounded-sm h-10"><Printer size={16} className="mr-1" />Print / PDF</Button>
+          <Button data-testid="download-pdf-btn" onClick={onDownload} variant="outline" className="rounded-sm h-10"><DownloadSimple size={16} className="mr-1" />Download PDF</Button>
+          <Button data-testid="print-btn" onClick={() => window.print()} className="bg-gold hover:bg-[#9C7E45] text-white rounded-sm h-10"><Printer size={16} className="mr-1" />Print</Button>
         </div>
       </div>
 
