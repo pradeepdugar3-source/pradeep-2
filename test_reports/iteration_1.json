@@ -1,0 +1,54 @@
+{
+  "summary": "Backend smoke test of BM Jewellers API. Auth, RBAC, GET endpoints, dashboard, and reports all work. However, multiple POST endpoints (inventory, customers, rates, likely invoices/exchanges) return HTTP 500 because the inserted document is mutated by Motor's insert_one to include an ObjectId _id field, which FastAPI/Pydantic then fails to serialize. Data is actually persisted in MongoDB (confirmed by GET listings), but the API surface is broken for clients that read POST responses.",
+  "tested_scope": ["backend", "auth", "integration"],
+  "passed": [
+    "POST /api/auth/login (admin) returns token + user with role=admin",
+    "GET /api/auth/me returns admin user with Bearer token",
+    "POST /api/auth/register (admin) creates staff user",
+    "GET /api/auth/users returns list (admin only)",
+    "RBAC: staff blocked (403) from PUT /api/settings",
+    "GET /api/inventory with search and ?category=Gold filter works",
+    "GET /api/customers with search works",
+    "GET /api/customers/{id}/history returns list",
+    "GET /api/rates/current returns latest rate doc (default zeros initially)",
+    "GET /api/invoices and GET /api/invoices/{id}",
+    "GET /api/exchanges returns list",
+    "GET /api/settings and PUT /api/settings (admin) works",
+    "GET /api/dashboard/stats returns today_sales, month_sales, low_stock_items, recent_invoices",
+    "GET /api/reports/sales?period=daily and ?period=monthly",
+    "GET /api/reports/top-customers, /api/reports/payment-summary, /api/reports/gst all 200"
+  ],
+  "failed": [
+    {
+      "area": "POST /api/inventory",
+      "issue": "Returns 500 Internal Server Error. Backend log: ValueError: TypeError(\"'ObjectId' object is not iterable\"). Document IS inserted (visible in GET /api/inventory), but the response cannot be serialized because Motor mutates the input dict to add `_id`. Root cause in server.py create_inventory: `doc = item.model_dump(); await db.inventory.insert_one(doc); return doc` — `doc` now contains ObjectId `_id`.",
+      "evidence": "POST /api/inventory body {name,sku,category:'Gold',purity:'22K',...} -> 500. GET /api/inventory shows the newly-created SKU.",
+      "priority": "HIGH"
+    },
+    {
+      "area": "POST /api/customers",
+      "issue": "Same ObjectId serialization bug. Returns 500 although the customer is created (GET /api/customers shows it). Note: model field is `mobile` (not `phone`) — schema is fine, but response serialization breaks.",
+      "evidence": "POST /api/customers {name,mobile} -> 500 Internal Server Error.",
+      "priority": "HIGH"
+    },
+    {
+      "area": "POST /api/rates",
+      "issue": "Returns 500 Internal Server Error after insert (ObjectId leak in returned doc). GET /api/rates/current works.",
+      "evidence": "POST /api/rates {gold_24k,gold_22k,gold_18k,silver} -> 500.",
+      "priority": "HIGH"
+    },
+    {
+      "area": "POST /api/invoices, POST /api/exchanges (not exercised end-to-end)",
+      "issue": "Same anti-pattern in server.py (lines ~462-464 for invoices). Could not validate invoice_number prefix BMJ/YY/NNNNN, stock deduction, or customer total_purchases update from API contract because dependent POSTs (inventory/customers) return 500 — though data may persist. POST /api/invoices and POST /api/exchanges almost certainly hit the same ObjectId serialization issue.",
+      "evidence": "Code path: `doc = inv.model_dump(); await db.invoices.insert_one(doc); return doc`. Same bug pattern as inventory/customers/rates.",
+      "priority": "HIGH"
+    }
+  ],
+  "action_items": [
+    "Fix ObjectId leak in all POST handlers that do `doc = model.model_dump(); await db.X.insert_one(doc); return doc`. Two options: (a) `doc.pop('_id', None)` before returning, or (b) pass a copy: `await db.X.insert_one(dict(doc))`. Applies to: create_inventory, create_customer, create_rate, create_invoice, create_exchange (and any similar handlers).",
+    "After fix, re-validate: invoice_number prefix BMJ/YY/NNNNN auto-generation, stock_qty auto-deduction on invoice, customer.total_purchases increment, and POST /api/inventory/{id}/stock delta behavior end-to-end."
+  ],
+  "success_rate": {"backend": "~70% (15/21 distinct checks; all writes broken on response)", "frontend": "not tested"},
+  "retest_needed": true,
+  "full_testing_deferred": true
+}
