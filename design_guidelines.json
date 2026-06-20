@@ -1,0 +1,98 @@
+{
+  "theme": "Light",
+  "archetype": "5 (Luxury Light Variant) blended with 4 (Swiss & High Contrast for Data)",
+  "brand_name": "BM Jewellers",
+  "app_type": "hybrid_fullstack (POS & Inventory Dashboard)",
+  "typography": {
+    "primary_heading_font": "Playfair Display",
+    "ui_heading_font": "Manrope",
+    "body_font": "IBM Plex Sans",
+    "rules": {
+      "h1": "text-3xl sm:text-4xl tracking-tight font-serif text-charcoal",
+      "h2": "text-xl sm:text-2xl font-sans tracking-tight font-semibold text-charcoal",
+      "h3": "text-lg font-sans font-medium text-charcoal",
+      "body": "text-sm sm:text-base font-sans text-gray-700",
+      "data_tables": "text-sm font-sans font-medium text-charcoal tabular-nums",
+      "labels": "text-xs uppercase tracking-[0.15em] font-semibold text-gray-500"
+    }
+  },
+  "colors": {
+    "background": {
+      "app": "#FDFBF7",
+      "panel": "#FFFFFF",
+      "sidebar": "#0A0A0A"
+    },
+    "text": {
+      "primary": "#0A0A0A",
+      "secondary": "#4B4B4B",
+      "muted": "#8A8A8A",
+      "inverse": "#FFFFFF"
+    },
+    "brand_accents": {
+      "gold_primary": "#B49354",
+      "gold_hover": "#9C7E45",
+      "emerald_success": "#064E3B",
+      "ruby_danger": "#7F1D1D"
+    },
+    "borders": {
+      "light": "#E5E5E5",
+      "medium": "#D4D4D4"
+    },
+    "rules": {
+      "cta_button": "bg-gold_primary text-white hover:bg-gold_hover",
+      "secondary_button": "bg-transparent border border-gold_primary text-gold_primary hover:bg-gold_primary/10",
+      "danger_button": "bg-ruby_danger text-white hover:bg-ruby_danger/90",
+      "banned_colors": ["#1B93A4", "#9D4CDD", "#7351B7", "cyan", "neon"]
+    }
+  },
+  "layout_and_spacing": {
+    "style": "Control Room Grid (Mode B) adapted for POS",
+    "spacing_scale": "Dense for POS/Billing (gap-2 to gap-4), Generous for Reports (gap-6 to gap-8)",
+    "surfaces": "Sharp and Flat. Use rounded-sm (2px) or rounded-none for a crisp, high-end technical feel. Avoid large border radii (rounded-2xl) and heavy shadows.",
+    "borders": "1px solid borders (border-gray-200) for structural definition.",
+    "grid_structure": {
+      "dashboard": "grid-cols-1 md:grid-cols-4 gap-4",
+      "pos_billing": "grid-cols-1 lg:grid-cols-12 gap-0 (Main Billing: col-span-8, Customer/Summary: col-span-4)"
+    }
+  },
+  "components": {
+    "cards": "Flat, background white, 1px border-gray-200, shadow-none or very subtle shadow-sm. No hover elevation to keep it feeling like a solid utility tool.",
+    "inputs": "Shadcn UI customized. Square or 2px radius edges. Focus state: ring-1 ring-gold_primary border-gold_primary.",
+    "tables": "Dense rows for fast scanning. Tabular lining for numbers (weights, rates, amounts). Right-aligned numeric columns. Explicit hover states (hover:bg-gray-50).",
+    "buttons": "Square or 2px radius edges. Large clickable areas for POS actions (h-12 or h-14).",
+    "modals": "Flat, dim backdrop (bg-charcoal/40 backdrop-blur-sm), solid white surface with sharp edges.",
+    "navigation": "Left sidebar (Dark mode: #0A0A0A) for strong contrast, with gold hover states for active items."
+  },
+  "motion_and_interactions": {
+    "hover": "Subtle color shifts, no bouncy scales.",
+    "transitions": "Fast and snappy. 150ms ease-in-out for POS efficiency.",
+    "loading": "Minimalist gold spinner or linear progress bar. No playful animations."
+  },
+  "icons": {
+    "library": "@phosphor-icons/react",
+    "style": "Regular or Light weight for a premium look. Sharp and legible."
+  },
+  "media": {
+    "auth_background": "https://images.pexels.com/photos/33257665/pexels-photo-33257665.jpeg",
+    "auth_alternative": "https://images.pexels.com/photos/32780784/pexels-photo-32780784.jpeg",
+    "logo_placeholder": "BM Jewellers (Text Logo in Playfair Display)"
+  },
+  "accessibility_and_testing": {
+    "contrast": "Ensure text over gold background is readable (use dark text if gold is light, or white text if gold is deep).",
+    "testing_attributes": "All interactive elements (buttons, inputs, menu items, table rows) MUST have data-testid attributes (e.g., data-testid='pos-add-item-button')."
+  },
+  "specific_workflows": {
+    "pos_billing": "Emphasize live metal rates on screen at all times. Group calculations clearly: Metal Value + Making Charges + Stones = Gross. Gross + GST = Net. High contrast for Net Total.",
+    "indian_gst": "Ensure SGST and CGST breakdowns are clearly visible on the invoice layout.",
+    "old_gold_exchange": "Highlight exchange value as a distinct deduction line item in red or muted text to indicate subtraction."
+  },
+  "instructions_to_main_agent": [
+    "Install @phosphor-icons/react for icons.",
+    "Set up Tailwind with custom colors and fonts (Playfair Display, Manrope, IBM Plex Sans).",
+    "Build a Left Sidebar layout with a dark theme, while the main content area remains light and high-contrast.",
+    "Ensure the POS billing interface is dense and optimized for fast keyboard/mouse entry without excessive scrolling.",
+    "Use tabular-nums class for all weights, rates, and prices.",
+    "Strictly follow the 'Banned Colors' and 'Surfaces' rules: NO cyan, NO neon, NO heavy shadows, NO large rounded corners.",
+    "All components should use Shadcn UI but must be customized to remove the default rounded-md 'Vercel' look, enforcing rounded-sm or rounded-none."
+  ]
+}
