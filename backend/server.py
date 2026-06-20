@@ -475,9 +475,8 @@ async def list_exchanges(_=Depends(get_current_user)):
 
 @api.post("/exchanges")
 async def create_exchange(e: ExchangeEntry, _=Depends(get_current_user)):
-    doc = e.model_dump()
-    await db.exchanges.insert_one(doc)
-    return doc
+    await db.exchanges.insert_one(e.model_dump())
+    return e.model_dump()
 
 
 # --------------------- Settings ---------------------
