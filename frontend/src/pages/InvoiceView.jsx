@@ -65,6 +65,14 @@ export default function InvoiceView() {
       </div>
 
       <div className="print-area bg-white border border-gray-200 p-8 sm:p-12 max-w-4xl mx-auto rounded-sm">
+        {inv.is_cancelled && (
+          <div className="mb-4 px-4 py-2 bg-red-50 border border-red-200 text-ruby text-sm rounded-sm">
+            <b>CANCELLED</b> · {inv.cancellation_reason} · {new Date(inv.cancelled_at).toLocaleString("en-IN")}
+          </div>
+        )}
+        {inv.modified_at && !inv.is_cancelled && (
+          <div className="mb-3 text-xs text-gray-500 italic">Last modified: {new Date(inv.modified_at).toLocaleString("en-IN")}</div>
+        )}
         {/* Header */}
         <div className="flex justify-between items-start border-b border-gray-300 pb-6 mb-6">
           <div>
@@ -129,12 +137,18 @@ export default function InvoiceView() {
           <div className="w-full sm:w-80 space-y-1 text-sm tab-nums">
             <Row k="Subtotal" v={inr(inv.subtotal)} />
             {inv.discount > 0 && <Row k="Discount" v={`- ${inr(inv.discount)}`} />}
-            {inv.exchange_value > 0 && <Row k="Old Gold Exchange" v={`- ${inr(inv.exchange_value)}`} accent="text-ruby" />}
             <Row k="Taxable" v={inr(inv.taxable)} />
             <Row k={`CGST @ ${inv.cgst_rate}%`} v={inr(inv.cgst)} />
             <Row k={`SGST @ ${inv.sgst_rate}%`} v={inr(inv.sgst)} />
+            <div className="flex justify-between border-t border-gray-300 pt-2 mt-1"><span className="font-medium">Invoice Total</span><span>{inr((inv.taxable||0)+(inv.cgst||0)+(inv.sgst||0))}</span></div>
+            {inv.exchange_value > 0 && (
+              <>
+                <div className="flex justify-between"><span>Less: Old {inv.exchange_metal || "Gold"} Exchange</span><span className="text-ruby">- {inr(inv.exchange_value)}</span></div>
+                <div className="text-[10px] text-gray-500 text-right">{inv.exchange_metal} · {num(inv.exchange_weight)} g @ {inr(inv.exchange_rate)}/g</div>
+              </>
+            )}
             <div className="flex justify-between border-t-2 border-charcoal pt-2 mt-2">
-              <span className="font-ui font-semibold">Grand Total</span>
+              <span className="font-ui font-semibold">Final Balance Payable</span>
               <span className="font-serif text-xl">{inr(inv.grand_total)}</span>
             </div>
             <Row k="Paid" v={inr(inv.paid_amount)} />

@@ -159,6 +159,8 @@ def build_invoice_pdf(inv: dict, settings: dict) -> bytes:
         tot_rows.append(["Discount", f"- {_fmt_inr(inv['discount'])}"])
     if inv.get("exchange_value", 0):
         tot_rows.append(["Old Gold Exchange", f"- {_fmt_inr(inv['exchange_value'])}"])
+        if inv.get("exchange_weight"):
+            tot_rows.append([f"  ({inv.get('exchange_metal','Gold')} {inv.get('exchange_weight',0)}g @ {_fmt_inr(inv.get('exchange_rate',0))})", ""])
     tot_rows.append(["Taxable", _fmt_inr(inv.get("taxable", 0))])
     tot_rows.append([f"CGST @ {inv.get('cgst_rate',0)}%", _fmt_inr(inv.get("cgst", 0))])
     tot_rows.append([f"SGST @ {inv.get('sgst_rate',0)}%", _fmt_inr(inv.get("sgst", 0))])
@@ -361,6 +363,9 @@ class Invoice(BaseModel):
     cgst: float = 0
     sgst: float = 0
     exchange_value: float = 0
+    exchange_metal: Optional[Literal["Gold", "Silver", ""]] = ""
+    exchange_weight: float = 0
+    exchange_rate: float = 0
     grand_total: float = 0
     payments: List[Payment] = []
     paid_amount: float = 0
@@ -368,6 +373,10 @@ class Invoice(BaseModel):
     notes: Optional[str] = ""
     created_at: str = Field(default_factory=now_utc)
     created_by: Optional[str] = None
+    modified_at: Optional[str] = None
+    is_cancelled: bool = False
+    cancellation_reason: Optional[str] = ""
+    cancelled_at: Optional[str] = None
 
 
 class ExchangeEntry(BaseModel):
@@ -628,11 +637,88 @@ async def create_invoice(inv: Invoice, user=Depends(get_current_user)):
         if it.item_id:
             await db.inventory.update_one({"id": it.item_id}, {"$inc": {"stock_qty": -it.pieces}})
             await db.audit_log.insert_one({"id": str(uuid.uuid4()), "type": "sale", "item_id": it.item_id, "delta": -it.pieces, "invoice_id": inv.id, "at": now_utc()})
-    # Update customer totals
     if inv.customer_id:
         await db.customers.update_one({"id": inv.customer_id}, {"$inc": {"total_purchases": inv.grand_total, "outstanding": inv.balance}})
     await db.invoices.insert_one(inv.model_dump())
+    # Exchange ledger entry
+    if inv.exchange_value > 0 and inv.exchange_weight > 0:
+        await db.exchange_ledger.insert_one({
+            "id": str(uuid.uuid4()),
+            "invoice_id": inv.id, "invoice_number": inv.invoice_number,
+            "customer_id": inv.customer_id, "customer_name": inv.customer_name,
+            "metal": inv.exchange_metal or "Gold", "weight": inv.exchange_weight,
+            "rate_per_gram": inv.exchange_rate, "amount": inv.exchange_value,
+            "date": inv.created_at, "active": True,
+        })
     return inv.model_dump()
+
+
+@api.put("/invoices/{iid}")
+async def update_invoice(iid: str, inv: Invoice, user=Depends(get_current_user)):
+    existing = await db.invoices.find_one({"id": iid}, {"_id": 0})
+    if not existing:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    if existing.get("is_cancelled"):
+        raise HTTPException(status_code=400, detail="Cannot edit a cancelled invoice")
+    # Inventory delta: restore old, deduct new
+    old_qty = {it["item_id"]: it["pieces"] for it in existing.get("items", []) if it.get("item_id")}
+    new_qty = {it.item_id: it.pieces for it in inv.items if it.item_id}
+    for iid_k, q in old_qty.items():
+        await db.inventory.update_one({"id": iid_k}, {"$inc": {"stock_qty": q}})
+    for iid_k, q in new_qty.items():
+        await db.inventory.update_one({"id": iid_k}, {"$inc": {"stock_qty": -q}})
+    # Customer total adjustment
+    old_total = existing.get("grand_total", 0); old_bal = existing.get("balance", 0)
+    if existing.get("customer_id"):
+        await db.customers.update_one({"id": existing["customer_id"]}, {"$inc": {"total_purchases": -old_total, "outstanding": -old_bal}})
+    if inv.customer_id:
+        await db.customers.update_one({"id": inv.customer_id}, {"$inc": {"total_purchases": inv.grand_total, "outstanding": inv.balance}})
+    # Preserve immutable fields
+    inv.id = iid
+    inv.invoice_number = existing["invoice_number"]
+    inv.created_at = existing["created_at"]
+    inv.created_by = existing.get("created_by")
+    inv.modified_at = now_utc()
+    await db.invoices.update_one({"id": iid}, {"$set": inv.model_dump()})
+    # Refresh ledger entry
+    await db.exchange_ledger.delete_many({"invoice_id": iid})
+    if inv.exchange_value > 0 and inv.exchange_weight > 0:
+        await db.exchange_ledger.insert_one({
+            "id": str(uuid.uuid4()),
+            "invoice_id": inv.id, "invoice_number": inv.invoice_number,
+            "customer_id": inv.customer_id, "customer_name": inv.customer_name,
+            "metal": inv.exchange_metal or "Gold", "weight": inv.exchange_weight,
+            "rate_per_gram": inv.exchange_rate, "amount": inv.exchange_value,
+            "date": inv.created_at, "active": True,
+        })
+    await db.audit_log.insert_one({"id": str(uuid.uuid4()), "type": "invoice_edit", "invoice_id": iid, "by": user["id"], "at": now_utc()})
+    return inv.model_dump()
+
+
+@api.post("/invoices/{iid}/cancel")
+async def cancel_invoice(iid: str, body: Dict[str, Any], user=Depends(get_current_user)):
+    inv = await db.invoices.find_one({"id": iid}, {"_id": 0})
+    if not inv:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    if inv.get("is_cancelled"):
+        raise HTTPException(status_code=400, detail="Already cancelled")
+    reason = body.get("reason", "").strip()
+    if not reason:
+        raise HTTPException(status_code=400, detail="Cancellation reason is required")
+    # Restore inventory
+    for it in inv.get("items", []):
+        if it.get("item_id"):
+            await db.inventory.update_one({"id": it["item_id"]}, {"$inc": {"stock_qty": it.get("pieces", 0)}})
+            await db.audit_log.insert_one({"id": str(uuid.uuid4()), "type": "cancel_restore", "item_id": it["item_id"], "delta": it.get("pieces", 0), "invoice_id": iid, "at": now_utc()})
+    # Reverse customer totals
+    if inv.get("customer_id"):
+        await db.customers.update_one({"id": inv["customer_id"]}, {"$inc": {"total_purchases": -inv.get("grand_total", 0), "outstanding": -inv.get("balance", 0)}})
+    await db.invoices.update_one({"id": iid}, {"$set": {
+        "is_cancelled": True, "cancellation_reason": reason,
+        "cancelled_at": now_utc(), "modified_at": now_utc(),
+    }})
+    await db.exchange_ledger.update_many({"invoice_id": iid}, {"$set": {"active": False}})
+    return {"ok": True}
 
 
 @api.delete("/invoices/{iid}")
@@ -642,6 +728,12 @@ async def delete_invoice(iid: str, _=Depends(require_admin)):
 
 
 # --------------------- Old Gold Exchange ---------------------
+@api.get("/exchange-ledger")
+async def exchange_ledger(_=Depends(get_current_user)):
+    rows = await db.exchange_ledger.find({}, {"_id": 0}).sort("date", -1).to_list(1000)
+    return rows
+
+
 @api.get("/exchanges")
 async def list_exchanges(_=Depends(get_current_user)):
     ex = await db.exchanges.find({}, {"_id": 0}).sort("created_at", -1).to_list(500)

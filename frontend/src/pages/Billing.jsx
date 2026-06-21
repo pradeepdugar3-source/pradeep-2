@@ -4,10 +4,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Plus, Trash, Receipt as ReceiptIcon, MagnifyingGlass } from "@phosphor-icons/react";
 import { toast } from "sonner";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 
 const emptyItem = () => ({
   item_id: null, name: "", category: "Gold", purity: "22K", hsn_code: "7113",
@@ -26,6 +26,7 @@ function calcItem(it) {
 
 export default function Billing() {
   const nav = useNavigate();
+  const { id: editId } = useParams();
   const [rates, setRates] = useState({ gold_24k: 0, gold_22k: 0, gold_18k: 0, silver: 0 });
   const [customers, setCustomers] = useState([]);
   const [inventory, setInventory] = useState([]);
@@ -33,7 +34,9 @@ export default function Billing() {
   const [customer, setCustomer] = useState({ id: null, name: "", mobile: "", address: "", gst_number: "" });
   const [items, setItems] = useState([calcItem(emptyItem())]);
   const [discount, setDiscount] = useState(0);
-  const [exchangeValue, setExchangeValue] = useState(0);
+  const [exchangeMetal, setExchangeMetal] = useState("Gold");
+  const [exchangeWeight, setExchangeWeight] = useState(0);
+  const [exchangeRate, setExchangeRate] = useState(0);
   const [payments, setPayments] = useState([{ method: "Cash", amount: 0 }]);
   const [notes, setNotes] = useState("");
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -41,12 +44,27 @@ export default function Billing() {
   const [pickerQ, setPickerQ] = useState("");
   const [settings, setSettings] = useState({ cgst_rate: 1.5, sgst_rate: 1.5 });
 
+  const exchangeValue = (Number(exchangeWeight) || 0) * (Number(exchangeRate) || 0);
+
   useEffect(() => {
     api.get("/rates/current").then((r) => setRates(r.data));
     api.get("/customers").then((r) => setCustomers(r.data));
     api.get("/inventory").then((r) => setInventory(r.data));
     api.get("/settings").then((r) => setSettings(r.data));
-  }, []);
+    if (editId) {
+      api.get(`/invoices/${editId}`).then((r) => {
+        const v = r.data;
+        setCustomer({ id: v.customer_id, name: v.customer_name, mobile: v.customer_mobile, address: v.customer_address, gst_number: v.customer_gst });
+        setItems((v.items || []).map(calcItem));
+        setDiscount(v.discount || 0);
+        setExchangeMetal(v.exchange_metal || "Gold");
+        setExchangeWeight(v.exchange_weight || 0);
+        setExchangeRate(v.exchange_rate || 0);
+        setPayments(v.payments?.length ? v.payments : [{ method: "Cash", amount: 0 }]);
+        setNotes(v.notes || "");
+      });
+    }
+  }, [editId]);
 
   const setItem = (i, patch) => {
     setItems((arr) => arr.map((it, idx) => (idx === i ? calcItem({ ...it, ...patch }) : it)));
@@ -77,12 +95,13 @@ export default function Billing() {
 
   const totals = useMemo(() => {
     const subtotal = items.reduce((s, it) => s + (it.line_total || 0), 0);
-    const taxable = Math.max(0, subtotal - Number(discount || 0) - Number(exchangeValue || 0));
+    const taxable = Math.max(0, subtotal - Number(discount || 0));
     const cgst = (taxable * Number(settings.cgst_rate || 0)) / 100;
     const sgst = (taxable * Number(settings.sgst_rate || 0)) / 100;
-    const grand = taxable + cgst + sgst;
+    const invoiceTotal = taxable + cgst + sgst;
+    const grand = Math.max(0, invoiceTotal - Number(exchangeValue || 0));
     const paid = payments.reduce((s, p) => s + Number(p.amount || 0), 0);
-    return { subtotal, taxable, cgst, sgst, grand, paid, balance: grand - paid };
+    return { subtotal, taxable, cgst, sgst, invoiceTotal, grand, paid, balance: grand - paid };
   }, [items, discount, exchangeValue, payments, settings]);
 
   const setPayment = (i, patch) => setPayments((arr) => arr.map((p, idx) => (idx === i ? { ...p, ...patch } : p)));
@@ -108,11 +127,13 @@ export default function Billing() {
         items: items.filter((it) => it.name),
         subtotal: totals.subtotal, discount: Number(discount), taxable: totals.taxable,
         cgst_rate: Number(settings.cgst_rate), sgst_rate: Number(settings.sgst_rate),
-        cgst: totals.cgst, sgst: totals.sgst, exchange_value: Number(exchangeValue),
+        cgst: totals.cgst, sgst: totals.sgst,
+        exchange_value: Number(exchangeValue), exchange_metal: exchangeMetal,
+        exchange_weight: Number(exchangeWeight), exchange_rate: Number(exchangeRate),
         grand_total: totals.grand, payments, paid_amount: totals.paid, balance: totals.balance, notes,
       };
-      const { data } = await api.post("/invoices", payload);
-      toast.success(`Invoice ${data.invoice_number} created`);
+      const { data } = editId ? await api.put(`/invoices/${editId}`, payload) : await api.post("/invoices", payload);
+      toast.success(`Invoice ${data.invoice_number} ${editId ? "updated" : "created"}`);
       nav(`/invoices/${data.id}`);
     } catch (e) { toast.error(e.response?.data?.detail || "Failed"); }
   };
@@ -124,7 +145,7 @@ export default function Billing() {
     <div className="space-y-6" data-testid="billing-page">
       <div>
         <div className="text-[11px] uppercase tracking-[0.25em] text-gray-500">Point of Sale</div>
-        <h1 className="font-serif text-3xl sm:text-4xl text-charcoal mt-1">New Invoice</h1>
+        <h1 className="font-serif text-3xl sm:text-4xl text-charcoal mt-1">{editId ? "Edit Invoice" : "New Invoice"}</h1>
       </div>
 
       <div className="grid lg:grid-cols-12 gap-6">
@@ -232,15 +253,30 @@ export default function Billing() {
             <Row k="Discount">
               <Input data-testid="discount-input" type="number" value={discount} onChange={(e) => setDiscount(Number(e.target.value))} className="h-8 w-28 text-right rounded-sm tab-nums" />
             </Row>
-            <Row k="Old Gold Exchange">
-              <Input data-testid="exchange-input" type="number" value={exchangeValue} onChange={(e) => setExchangeValue(Number(e.target.value))} className="h-8 w-28 text-right rounded-sm tab-nums" />
-            </Row>
             <Row k="Taxable" v={inr(totals.taxable)} />
             <Row k={`CGST @ ${settings.cgst_rate}%`} v={inr(totals.cgst)} />
             <Row k={`SGST @ ${settings.sgst_rate}%`} v={inr(totals.sgst)} />
+            <div className="border-t border-gray-200 pt-2 flex justify-between"><span className="font-ui font-semibold">Invoice Total</span><span className="tab-nums font-medium" data-testid="invoice-total">{inr(totals.invoiceTotal)}</span></div>
+            <div className="flex justify-between text-ruby"><span>Less: Old {exchangeMetal} Exchange</span><span className="tab-nums">- {inr(exchangeValue)}</span></div>
             <div className="border-t border-gray-200 pt-3 flex justify-between items-baseline">
-              <span className="font-ui font-semibold">Grand Total</span>
+              <span className="font-ui font-semibold">Final Balance Payable</span>
               <span className="font-serif text-2xl text-charcoal tab-nums" data-testid="grand-total">{inr(totals.grand)}</span>
+            </div>
+          </div>
+
+          {/* Exchange section */}
+          <div className="bg-panel border border-gray-200 rounded-sm p-5" data-testid="exchange-section">
+            <div className="font-ui font-semibold mb-2">Old Gold / Silver Exchange <span className="text-xs text-gray-500 font-normal">(optional)</span></div>
+            <div className="grid grid-cols-2 gap-2">
+              <div><Label className="text-[10px] uppercase text-gray-500">Metal</Label>
+                <Select value={exchangeMetal} onValueChange={(v) => { setExchangeMetal(v); setExchangeRate(v === "Silver" ? rates.silver : rates.gold_22k); }}>
+                  <SelectTrigger data-testid="ex-metal" className="rounded-sm"><SelectValue /></SelectTrigger>
+                  <SelectContent><SelectItem value="Gold">Gold</SelectItem><SelectItem value="Silver">Silver</SelectItem></SelectContent>
+                </Select>
+              </div>
+              <div><Label className="text-[10px] uppercase text-gray-500">Net Wt (g)</Label><Input data-testid="ex-weight" type="number" step="0.001" value={exchangeWeight} onChange={(e) => setExchangeWeight(Number(e.target.value))} className="rounded-sm tab-nums" /></div>
+              <div><Label className="text-[10px] uppercase text-gray-500">Rate / g</Label><Input data-testid="ex-rate" type="number" value={exchangeRate} onChange={(e) => setExchangeRate(Number(e.target.value))} className="rounded-sm tab-nums" /></div>
+              <div><Label className="text-[10px] uppercase text-gray-500">Exchange Amount</Label><div className="h-10 px-3 flex items-center bg-gray-50 border border-gray-200 rounded-sm tab-nums text-emerald-dark font-medium">{inr(exchangeValue)}</div></div>
             </div>
           </div>
 
@@ -267,7 +303,7 @@ export default function Billing() {
             </div>
           </div>
 
-          <Button data-testid="save-invoice-btn" onClick={save} className="w-full h-14 bg-gold hover:bg-[#9C7E45] text-white rounded-sm text-sm uppercase tracking-wider font-ui"><ReceiptIcon size={18} className="mr-2" />Generate Invoice</Button>
+          <Button data-testid="save-invoice-btn" onClick={save} className="w-full h-14 bg-gold hover:bg-[#9C7E45] text-white rounded-sm text-sm uppercase tracking-wider font-ui"><ReceiptIcon size={18} className="mr-2" />{editId ? "Update Invoice" : "Generate Invoice"}</Button>
         </aside>
       </div>
 

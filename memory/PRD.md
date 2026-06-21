@@ -20,11 +20,12 @@ Build a modern, responsive jewellery billing and inventory management web app fo
 - Inventory: CRUD, search, category filter, barcode rendering, image upload (base64), stock adjustment with audit log
 - Customers: CRUD, search, purchase history, outstanding tracking
 - Metal Rates: admin updates, current rate display, history
-- Billing (POS): multi-item invoice with metal value, making (fixed/%), wastage (fixed/%), stone & other charges, discount, old-gold exchange offset, CGST+SGST, split payments, customer picker, inventory picker, auto invoice number (PREFIX/YY/NNNNN)
-- Invoices: list with search, detail view, print/PDF, WhatsApp & Email sharing (wa.me + mailto deep links)
-- Old Gold Exchange: entry with final value calculation, history
+- Billing (POS): multi-item invoice with metal value, making (fixed/%), wastage (fixed/%), stone & other charges, discount, integrated Old Gold/Silver Exchange (metal type + weight + rate → auto amount, deducted from invoice total), CGST+SGST, split payments, customer picker, inventory picker, auto invoice number (PREFIX/YY/NNNNN)
+- Invoices: list with search, detail view, print/PDF (server-side via ReportLab), WhatsApp & Email sharing, **Edit Invoice** (recalc totals, adjust inventory delta, modification timestamp), **Cancel Invoice** with reason (restores stock, voids exchange ledger entry)
+- Exchange Ledger: read-only ledger view showing all in-invoice exchanges (Gold & Silver), totals, voided status when parent invoice is cancelled
 - Reports: sales by daily/weekly/monthly/yearly with bar chart, top customers, payment summary, GST summary, inventory valuation; CSV export
 - Settings: store info, logo upload, GSTIN, invoice prefix, tax rates, footer, terms, UPI QR upload, staff user management
+- Server-side PDF generation (ReportLab) at GET /api/invoices/{id}/pdf, includes exchange line details
 
 ## Backlog (P1/P2)
 - **P1**: Barcode scanner input integration (camera-based)

@@ -26,6 +26,7 @@ export default function App() {
           <Route element={<ProtectedRoute><Layout /></ProtectedRoute>}>
             <Route index element={<Dashboard />} />
             <Route path="billing" element={<Billing />} />
+            <Route path="billing/:id" element={<Billing />} />
             <Route path="inventory" element={<Inventory />} />
             <Route path="customers" element={<Customers />} />
             <Route path="rates" element={<Rates />} />

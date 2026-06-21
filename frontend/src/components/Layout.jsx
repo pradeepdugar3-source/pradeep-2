@@ -13,7 +13,7 @@ const navItems = [
   { to: "/customers", label: "Customers", icon: Users },
   { to: "/rates", label: "Metal Rates", icon: CurrencyInr },
   { to: "/invoices", label: "Invoices", icon: Receipt },
-  { to: "/exchange", label: "Old Gold Exchange", icon: ArrowsLeftRight },
+  { to: "/exchange", label: "Exchange Ledger", icon: ArrowsLeftRight },
   { to: "/reports", label: "Reports", icon: ChartBar },
   { to: "/settings", label: "Settings", icon: Gear, adminOnly: true },
 ];
