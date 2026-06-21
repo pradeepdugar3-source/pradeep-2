@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import api, { inr } from "@/lib/api";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -15,11 +15,13 @@ export default function Invoices() {
   const [reason, setReason] = useState("");
   const nav = useNavigate();
 
-  const load = async () => {
-    const { data } = await api.get("/invoices", { params: { q: q || undefined } });
-    setList(data);
-  };
-  useEffect(() => { load(); /* eslint-disable-next-line */ }, [q]);
+  const load = useCallback(async () => {
+    try {
+      const { data } = await api.get("/invoices", { params: { q: q || undefined } });
+      setList(data);
+    } catch (e) { console.error("load invoices failed", e); }
+  }, [q]);
+  useEffect(() => { load(); }, [load]);
 
   const doCancel = async () => {
     if (!reason.trim()) { toast.error("Reason is required"); return; }

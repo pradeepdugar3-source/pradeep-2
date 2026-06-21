@@ -12,8 +12,8 @@ export default function InvoiceView() {
   const [settings, setSettings] = useState(null);
 
   useEffect(() => {
-    api.get(`/invoices/${id}`).then((r) => setInv(r.data));
-    api.get("/settings").then((r) => setSettings(r.data));
+    api.get(`/invoices/${id}`).then((r) => setInv(r.data)).catch((e) => console.error("load invoice failed", e));
+    api.get("/settings").then((r) => setSettings(r.data)).catch((e) => console.error("load settings failed", e));
   }, [id]);
 
   if (!inv || !settings) return <div className="text-gray-500">Loading…</div>;
@@ -34,7 +34,6 @@ export default function InvoiceView() {
   const onDownload = async () => {
     try {
       const res = await fetch(`${API}/invoices/${inv.id}/pdf`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem("bmj_token") || ""}` },
         credentials: "include",
       });
       if (!res.ok) throw new Error("Failed to generate PDF");
@@ -48,6 +47,7 @@ export default function InvoiceView() {
       a.remove();
       URL.revokeObjectURL(url);
     } catch (e) {
+      console.error("PDF download failed", e);
       toast.error(e.message || "Download failed");
     }
   };
@@ -117,7 +117,7 @@ export default function InvoiceView() {
           </thead>
           <tbody className="tab-nums">
             {inv.items.map((it, i) => (
-              <tr key={i} className="border-b border-gray-200">
+              <tr key={it.uid || it.item_id || `${it.name}-${i}`} className="border-b border-gray-200">
                 <td className="py-2 px-1">{i + 1}</td>
                 <td className="py-2 px-1"><div className="font-medium">{it.name}</div><div className="text-xs text-gray-500">{it.category} · {it.purity}</div></td>
                 <td className="py-2 px-1">{it.hsn_code}</td>

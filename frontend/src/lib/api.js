@@ -3,15 +3,11 @@ import axios from "axios";
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 export const API = `${BACKEND_URL}/api`;
 
+// Auth uses httpOnly cookie set by the backend on /api/auth/login.
+// We rely solely on the cookie (withCredentials) — no token in localStorage.
 const api = axios.create({
   baseURL: API,
   withCredentials: true,
-});
-
-api.interceptors.request.use((cfg) => {
-  const token = localStorage.getItem("bmj_token");
-  if (token) cfg.headers.Authorization = `Bearer ${token}`;
-  return cfg;
 });
 
 export default api;

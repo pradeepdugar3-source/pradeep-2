@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { useNavigate, useParams } from "react-router-dom";
 
 const emptyItem = () => ({
+  uid: (typeof crypto !== "undefined" && crypto.randomUUID) ? crypto.randomUUID() : `it-${Date.now()}-${Math.random()}`,
   item_id: null, name: "", category: "Gold", purity: "22K", hsn_code: "7113",
   gross_weight: 0, net_weight: 0, stone_weight: 0, pieces: 1, rate_per_gram: 0,
   making_type: "percent", making_value: 10, wastage_type: "percent", wastage_value: 0,
@@ -158,7 +159,7 @@ export default function Billing() {
             </div>
             <div className="space-y-3">
               {items.map((it, idx) => (
-                <div key={idx} className="border border-gray-200 p-3 rounded-sm" data-testid={`line-${idx}`}>
+                <div key={it.uid || idx} className="border border-gray-200 p-3 rounded-sm" data-testid={`line-${idx}`}>
                   <div className="grid sm:grid-cols-12 gap-2">
                     <div className="sm:col-span-4">
                       <Label className="text-[10px] uppercase tracking-wider text-gray-500">Item</Label>
@@ -284,7 +285,7 @@ export default function Billing() {
             <div className="font-ui font-semibold mb-2">Payments</div>
             <div className="space-y-2">
               {payments.map((p, i) => (
-                <div key={i} className="flex gap-2">
+                <div key={p.uid || `pay-${i}`} className="flex gap-2">
                   <Select value={p.method} onValueChange={(v) => setPayment(i, { method: v })}>
                     <SelectTrigger className="rounded-sm"><SelectValue /></SelectTrigger>
                     <SelectContent>{["Cash","UPI","Card","Bank Transfer"].map(m => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent>

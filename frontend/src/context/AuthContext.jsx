@@ -1,49 +1,44 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import api, { formatApiError } from "@/lib/api";
 
 const AuthCtx = createContext(null);
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(null); // null = checking, false = unauth, obj = auth
+  const [user, setUser] = useState(null);
   const [error, setError] = useState("");
 
-  const refresh = async () => {
+  const refresh = useCallback(async () => {
     try {
       const { data } = await api.get("/auth/me");
       setUser(data);
-    } catch {
+    } catch (e) {
+      console.debug("auth refresh: not authenticated", e?.response?.status);
       setUser(false);
     }
-  };
-
-  useEffect(() => {
-    refresh();
   }, []);
 
-  const login = async (email, password) => {
+  useEffect(() => { refresh(); }, [refresh]);
+
+  const login = useCallback(async (email, password) => {
     setError("");
     try {
       const { data } = await api.post("/auth/login", { email, password });
-      localStorage.setItem("bmj_token", data.token);
       setUser(data.user);
       return true;
     } catch (e) {
       setError(formatApiError(e.response?.data?.detail) || e.message);
       return false;
     }
-  };
+  }, []);
 
-  const logout = async () => {
-    try { await api.post("/auth/logout"); } catch { /* ignore */ }
-    localStorage.removeItem("bmj_token");
+  const logout = useCallback(async () => {
+    try { await api.post("/auth/logout"); }
+    catch (e) { console.warn("logout request failed", e); }
     setUser(false);
-  };
+  }, []);
 
-  return (
-    <AuthCtx.Provider value={{ user, login, logout, error, refresh }}>
-      {children}
-    </AuthCtx.Provider>
-  );
+  const value = useMemo(() => ({ user, login, logout, error, refresh }), [user, login, logout, error, refresh]);
+  return <AuthCtx.Provider value={value}>{children}</AuthCtx.Provider>;
 }
 
 export const useAuth = () => useContext(AuthCtx);

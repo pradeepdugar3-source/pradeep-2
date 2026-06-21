@@ -21,7 +21,8 @@ function BarcodeSvg({ value }) {
   const ref = useRef(null);
   useEffect(() => {
     if (ref.current && value) {
-      try { JsBarcode(ref.current, value, { format: "CODE128", width: 1.5, height: 40, fontSize: 10, margin: 0 }); } catch { /* ignore */ }
+      try { JsBarcode(ref.current, value, { format: "CODE128", width: 1.5, height: 40, fontSize: 10, margin: 0 }); }
+      catch (e) { console.warn("barcode render failed", e); }
     }
   }, [value]);
   return <svg ref={ref} />;
